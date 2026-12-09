@@ -84,6 +84,10 @@ class SpikingModule(nn.Module):
         
         # Precision tracking
         self.precision_list = []  # Track computation decisions (1=compute, 0=reuse)
+        # Approximate multiply-accumulate count for one execution at the most
+        # recently observed input shape. This weights compute accounting by
+        # layer cost instead of treating a tiny linear layer like a large conv.
+        self.last_macs = 0
         
         self.extra_repr = org_module.extra_repr
 
@@ -134,6 +138,7 @@ class SpikingModule(nn.Module):
         """
         weight = self.weight
         bias = self.bias
+        self.last_macs = self._estimate_macs(input)
         
         # Spiking mechanism (adaptive reuse)
         if self.use_spiking and self.pre_activation is not None:
@@ -173,6 +178,20 @@ class SpikingModule(nn.Module):
         out = self.activation_function(out)
         
         return out
+
+    def _estimate_macs(self, input: torch.Tensor) -> int:
+        """Estimate MACs for this layer's full forward at the current shape."""
+        if self.layer_type == 'conv2d':
+            batch, _, height, width = input.shape
+            kernel_h, kernel_w = self.weight.shape[-2:]
+            stride_h, stride_w = self.fwd_kwargs['stride']
+            pad_h, pad_w = self.fwd_kwargs['padding']
+            dilation_h, dilation_w = self.fwd_kwargs['dilation']
+            out_h = (height + 2 * pad_h - dilation_h * (kernel_h - 1) - 1) // stride_h + 1
+            out_w = (width + 2 * pad_w - dilation_w * (kernel_w - 1) - 1) // stride_w + 1
+            return int(batch * out_h * out_w * self.weight.shape[0] *
+                       (self.weight.shape[1] * kernel_h * kernel_w))
+        return int(input.numel() * self.weight.shape[0])
 
     def set_spiking_state(self, use_spiking: bool = True):
         """Enable or disable spiking mechanism"""

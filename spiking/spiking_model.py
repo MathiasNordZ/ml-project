@@ -101,6 +101,10 @@ class SpikingModel(nn.Module):
         """
         Get precision statistics across all layers.
         
+        The ``overall`` value is weighted by estimated layer MACs, so expensive
+        convolutions count more than inexpensive layers. ``layer_wise`` keeps
+        the per-layer recomputation fractions for inspection.
+
         Returns:
             dict: {
                 'layer_wise': list of per-layer precision values,
@@ -112,12 +116,21 @@ class SpikingModel(nn.Module):
             if isinstance(m, SpikingModule):
                 precisions.append(m.get_precision())
         
+        layers = [m for m in self.model.modules() if isinstance(m, SpikingModule)]
         if len(precisions) == 0:
             return {'layer_wise': [], 'overall': 1.0}
+
+        macs = [m.last_macs for m in layers]
+        total_macs = sum(macs)
+        if total_macs == 0:
+            overall = sum(precisions) / len(precisions)
+        else:
+            overall = sum(p * cost for p, cost in zip(precisions, macs)) / total_macs
         
         return {
             'layer_wise': precisions,
-            'overall': sum(precisions) / len(precisions)
+            'overall': overall,
+            'estimated_full_macs_per_forward': total_macs,
         }
 
     def forward(self, input):

@@ -34,7 +34,12 @@ parser.add_argument('--num_batches', default=10, type=int,
                     help='number of batches to test (for quick comparison)')
 args = parser.parse_args()
 
-device = 'cuda' if torch.cuda.is_available() else 'cpu'
+if torch.cuda.is_available():
+    device = 'cuda'
+elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
+    device = 'mps'
+else:
+    device = 'cpu'
 
 # ============================================================================
 # Load Data and Model
@@ -155,9 +160,11 @@ alpha = args.step_size / 255
 
 standard_pgd = StandardPGD(net, epsilon, args.steps, alpha)
 spiking_pgd = SpikingPGD(spiking_model, epsilon, args.steps, alpha)
+early_steps = args.steps - 5
+early_stop_pgd = StandardPGD(net, epsilon, early_steps, alpha)
 
 print('\n' + '='*70)
-print('COMPARISON: STANDARD PGD vs SPIKING-PGD')
+print('COMPARISON: STANDARD PGD vs SPIKING-PGD vs EARLY STOP PGD')
 print('='*70)
 print(f'Dataset: {args.dataset}')
 print(f'Model: {args.arch}')
@@ -172,7 +179,8 @@ criterion = nn.CrossEntropyLoss()
 # Statistics
 stats = {
     'standard': {'correct': 0, 'total': 0, 'time': []},
-    'spiking': {'correct': 0, 'total': 0, 'time': [], 'precision': []}
+    'spiking': {'correct': 0, 'total': 0, 'time': [], 'precision': []},
+    'early_stop': {'correct': 0, 'total': 0, 'time': []}
 }
 
 for batch_idx, (inputs, targets) in enumerate(test_loader):
@@ -224,6 +232,25 @@ for batch_idx, (inputs, targets) in enumerate(test_loader):
           f'Time={spiking_time:.3f}s, Precision={precision*100:.2f}%')
     print(f'Speedup: {standard_time/spiking_time:.2f}x')
 
+    # Early Stopping PGD
+    start_time = time.time()
+    adv_early = early_stop_pgd.perturb(inputs, targets)
+    early_time = time.time() - start_time
+
+    with torch.no_grad():
+        outputs = net(adv_early)
+        _, predicted = outputs.max(1)
+        early_correct = predicted.eq(targets).sum().item()
+
+    stats['early_stop']['correct'] += early_correct
+    stats['early_stop']['total'] += targets.size(0)
+    stats['early_stop']['time'].append(early_time)
+
+    print(
+        f'Early Stopping PGD: Accuracy={early_correct / targets.size(0) * 100:.2f}%, '
+        f'Time={early_time:.3f}s'
+    )
+
 # ============================================================================
 # Final Summary
 # ============================================================================
@@ -231,26 +258,44 @@ print('\n' + '='*70)
 print('FINAL RESULTS')
 print('='*70)
 
-standard_acc = 100. * stats['standard']['correct'] / stats['standard']['total']
-spiking_acc = 100. * stats['spiking']['correct'] / stats['spiking']['total']
+standard_acc = 100.0 * stats['standard']['correct'] / stats['standard']['total']
+spiking_acc = 100.0 * stats['spiking']['correct'] / stats['spiking']['total']
+early_stop_acc = 100.0 * stats['early_stop']['correct'] / stats['early_stop']['total']
+
 standard_time = np.mean(stats['standard']['time'])
 spiking_time = np.mean(stats['spiking']['time'])
+early_stop_time = np.mean(stats['early_stop']['time'])
 avg_precision = np.mean(stats['spiking']['precision']) * 100
 
-print(f'\nStandard PGD:')
+early_stop_cost = early_steps / args.steps * 100
+
+print('\nStandard PGD:')
 print(f'  - Robust Accuracy: {standard_acc:.2f}%')
 print(f'  - Average Time: {standard_time:.3f}s per batch')
-print(f'  - Computational Cost: 100.0%')
+print('  - Approximate Compute: 100.0%')
 
 print(f'\nSpiking-PGD (rho={args.rho}):')
 print(f'  - Robust Accuracy: {spiking_acc:.2f}%')
 print(f'  - Average Time: {spiking_time:.3f}s per batch')
-print(f'  - Computational Cost: {avg_precision:.2f}%')
+print(f'  - Approximate Compute: {avg_precision:.2f}%')
 
-print(f'\nComparison:')
-print(f'  - Accuracy Difference: {spiking_acc - standard_acc:+.2f}%')
-print(f'  - Speedup: {standard_time/spiking_time:.2f}x')
-print(f'  - Cost Reduction: {100 - avg_precision:.2f}%')
+print('\nEarly Stopping PGD:')
+print(f'  - Robust Accuracy: {early_stop_acc:.2f}%')
+print(f'  - Average Time: {early_stop_time:.3f}s per batch')
+print(f'  - Approximate Compute: {early_stop_cost:.2f}%')
+
+print('\nComparison:')
+
+print(f'  - Early-stop vs full PGD accuracy difference: '
+      f'{early_stop_acc - standard_acc:+.2f} percentage points')
+print(f'  - Spiking vs full PGD accuracy difference: '
+      f'{spiking_acc - standard_acc:+.2f} percentage points')
+
+print(f'  - Early-stop speedup: {standard_time / early_stop_time:.2f}x')
+print(f'  - Spiking speedup: {standard_time / spiking_time:.2f}x')
+
+print(f'  - Early-stop compute reduction: {100 - early_stop_cost:.2f}%')
+print(f'  - Spiking compute reduction: {100 - avg_precision:.2f}%')
 
 print('\n' + '='*70)
 

@@ -13,6 +13,13 @@ from portfolio.attacks import pgd, spiking_pgd
 from portfolio.common import ensure_parent, get_device, load_checkpoint_model, make_dataset
 
 
+DEFAULT_RHO_CANDIDATES = (
+    "0,0.0001,0.00025,0.0005,0.001,0.0015,0.002,0.003,0.004,"
+    "0.005,0.006,0.007,0.008,0.009,0.01,0.012,0.014,0.016,"
+    "0.018,0.02,0.025,0.03"
+)
+
+
 def parse_csv_floats(value):
     try:
         values = [float(item.strip()) for item in value.split(",") if item.strip()]
@@ -65,6 +72,10 @@ def measure_rho_candidates(spike_model, batches, args, device):
     return measurements
 
 
+def matched_pgd_steps(steps, spike_fraction):
+    return max(1, min(steps, round(steps * spike_fraction)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", required=True)
@@ -88,9 +99,7 @@ def main():
                         help="fallback rho if --calibration-batches is 0")
     parser.add_argument(
         "--rho-candidates",
-        default="0,0.0001,0.00025,0.0005,0.001,0.0015,0.002,0.003,0.004,"
-                "0.005,0.006,0.007,0.008,0.009,0.01,0.012,0.014,0.016,"
-                "0.018,0.02,0.025,0.03",
+        default=DEFAULT_RHO_CANDIDATES,
     )
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
@@ -186,7 +195,7 @@ def main():
             spike_correct = base(adv_spike).argmax(1).eq(y).sum().item()
             # Match the early-stop baseline to this batch's observed Spiking-PGD
             # forward MAC fraction, not the requested/calibration budget.
-            early_steps = max(1, min(args.steps, round(args.steps * spike_fraction)))
+            early_steps = matched_pgd_steps(args.steps, spike_fraction)
             early_fraction = early_steps / args.steps
             compute_gap = abs(early_fraction - spike_fraction)
             if early_steps < args.steps:

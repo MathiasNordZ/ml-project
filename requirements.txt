@@ -3,3 +3,5 @@ torchvision>=0.13
 numpy
 matplotlib
 tqdm
+scipy
+pandas

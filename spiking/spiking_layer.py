@@ -98,8 +98,8 @@ class SpikingModule(nn.Module):
         Returns True if relative change exceeds threshold rho:
             ||a_t - a_{t-1}|| / ||a_t|| >= rho
         """
-        if self.pre_activation is None:
-            return True  # First iteration always computes
+        if self.rho == 0 or self.pre_activation is None:
+            return True
         
         activation_diff = current_activation - self.pre_activation
         diff_norm = torch.norm(activation_diff)

@@ -14,6 +14,13 @@ log_train/
 # Paper PDF (link to arXiv instead)
 *.pdf
 
+*.csv
+*.png
+*.json
+*.tex
+*.log
+*.txt
+
 # Editors / OS
 .vscode/
 .idea/

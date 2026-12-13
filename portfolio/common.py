@@ -15,7 +15,10 @@ from models import resnet18
 from spiking import SpikingModel
 
 
-class SmallCNN(nn.Module):
+SMALLCNN_ARCH = "smallcnn_flat"
+
+
+class LegacySmallCNN(nn.Module):
     """Compact 32x32 image classifier used for fast training comparisons."""
 
     def __init__(self, num_classes: int = 10):
@@ -36,6 +39,28 @@ class SmallCNN(nn.Module):
             nn.AdaptiveAvgPool2d(1),
         )
         self.classifier = nn.Linear(128, num_classes)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.classifier(self.features(x).flatten(1))
+
+
+class SmallCNN(nn.Module):
+    """Three-convolution classifier for 32-by-32 images."""
+
+    def __init__(self, num_classes: int = 10, *, flatten_head: bool = False):
+        super().__init__()
+        layers = []
+        for in_channels, channels in ((3, 32), (32, 64), (64, 128)):
+            layers.extend([
+                nn.Conv2d(in_channels, channels, 3, padding=1, bias=False),
+                nn.BatchNorm2d(channels),
+                nn.ReLU(),
+                nn.MaxPool2d(2),
+            ])
+        if not flatten_head:
+            layers.append(nn.AdaptiveAvgPool2d(1))
+        self.features = nn.Sequential(*layers)
+        self.classifier = nn.Linear(128 * 4 * 4 if flatten_head else 128, num_classes)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.classifier(self.features(x).flatten(1))
@@ -82,7 +107,11 @@ def make_dataset(dataset: str, root: str, train: bool, augment: bool = False):
 
 def make_model(arch: str, num_classes: int) -> nn.Module:
     if arch == "smallcnn":
+        return LegacySmallCNN(num_classes)
+    if arch == "smallcnn3":
         return SmallCNN(num_classes)
+    if arch == SMALLCNN_ARCH:
+        return SmallCNN(num_classes, flatten_head=True)
     if arch == "resnet18":
         return resnet18(num_classes=num_classes)
     raise ValueError(f"Unsupported architecture: {arch}")

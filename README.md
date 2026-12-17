@@ -1,3 +1,12 @@
+> **Course reproduction:** Start with the [local project guide](portfolio/README.md)
+> and [result provenance and reproduction commands](docs/reproducibility/README.md).
+> One-command saved-results rebuild: `.venv/bin/python scripts/run_project.py`.
+> Fresh experiments: `.venv/bin/python scripts/run_project.py full`; see the
+> [full protocol and smoke-test guide](docs/reproducibility/full-experiments.md).
+> See the [submission workflow](docs/reproducibility/submission.md) for required inputs and limits.
+> The paper description and figures below are from the upstream project; they
+> are separate from the local CIFAR-10/SVHN experiments.
+
 <div align="center">
 
 # Fine-Grained Iterative Adversarial Attacks<br/>with Limited Computation Budget
@@ -237,3 +246,15 @@ Questions and discussion are welcome via [GitHub issues](https://github.com/chri
 ## 📄 License
 
 This project is released under the [MIT License](LICENSE).
+## Fresh experimental reproduction
+
+```bash
+.venv/bin/python scripts/run_project.py full --device cuda:0 --output reproductions/my-full-run
+```
+
+Runs a real-data smoke test and estimates compute first, then trains 40 fresh
+models and executes both datasets, all sweeps, architecture comparison,
+uncertainty/gradient analysis and report pilots. Resume with the same command
+plus `--resume`. Use `--smoke-only` to stop after preflight. Historical `check`
+and `report` modes remain available. See the
+[full experimental protocol](docs/reproducibility/full-experiments.md).

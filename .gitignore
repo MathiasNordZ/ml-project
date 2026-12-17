@@ -1,4 +1,7 @@
 # Python
+.venv/
+/reproductions/
+results/
 __pycache__/
 *.py[cod]
 *.egg-info/

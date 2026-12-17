@@ -1,6 +1,18 @@
 # CIFAR-10 ResNet-18 attack comparison
 
-Run commands from `spiking_attack/`. The helper scripts use CIFAR-10 tensors in
+For the saved five-seed CIFAR-10/SVHN results, corrected SmallCNN runs,
+environment snapshot, and figure sources, see the
+[reproducibility guide](../docs/reproducibility/README.md).
+Run `.venv/bin/python scripts/run_project.py` from the repository root to check
+the saved evidence and rebuild the report figures and recorded-compute summary.
+See the [submission workflow](../docs/reproducibility/submission.md) for its scope.
+For fresh experiments, run `.venv/bin/python scripts/run_project.py full`.
+The [full-mode guide](../docs/reproducibility/full-experiments.md) describes the
+automatic smoke test, compute estimate, fixed protocol, fresh outputs and resume.
+The commands below describe the initial CIFAR-10 workflow; their output names
+include historical runs and should not be used to overwrite saved results.
+
+Run commands from the repository root (`ml-project/`). The helper scripts use CIFAR-10 tensors in
 `[0, 1]`, `epsilon=8/255`, and a CIFAR ResNet-18. Downloads go under `./data`.
 
 ## 1. Train a standard and a PGD-adversarial model

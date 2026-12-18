@@ -129,6 +129,12 @@ def record_sources(output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:2] in (["b"], ["b-report"]):
+        from run_b_level import main as b_main
+        return b_main(sys.argv[2:], report=sys.argv[1] == "b-report")
+    if sys.argv[1:2] == ["full"] and "--include-b" in sys.argv[2:]:
+        from run_b_level import combined
+        return combined(sys.argv[2:])
     # Keep the historical modes and their checks independent of the new pipeline.
     if len(sys.argv) > 1 and sys.argv[1] == "full":
         from full_reproduction import main as full_main

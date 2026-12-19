@@ -70,7 +70,8 @@ def observe_gradients(spike, exact_model):
     def measured(outputs, inputs, *args, **kwargs):
         result = original(outputs, inputs, *args, **kwargs)
         if inputs is current.get('input'):
-            # Same input values, weights, labels and mean cross entropy.
+            # Recompute at the cached attack's current image. A separate PGD
+            # trajectory could change the gradient simply by moving elsewhere.
             x = inputs.detach().requires_grad_(True)
             reference_loss = F.cross_entropy(exact_model(x), measured.labels)
             (exact,) = original(reference_loss, x)

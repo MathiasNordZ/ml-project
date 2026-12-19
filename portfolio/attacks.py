@@ -1,5 +1,5 @@
 """Dense and Spiking-PGD share the same pixel update and perturbation bounds."""
-# ChatGPT and OpenAI Codex assisted with adapting the paper's attack for this study.
+# ChatGPT and OpenAI Codex helped adapt the paper's attack and document the update.
 # The shared pixel update lets us compare dense PGD with Hou, Gao and Liu's
 # activation reuse while keeping the perturbation constraints the same.
 
@@ -37,6 +37,8 @@ def _projected_gradient_steps(model, images, labels, epsilon, step_size, steps, 
         # keeps autograd from building a graph through the entire attack.
         perturbed = perturbed.detach().requires_grad_(True)
         loss = F.cross_entropy(model(perturbed), labels)
+        # For a fixed model, the sign gives the pixel step that maximises
+        # the linearised loss under a per-pixel step limit.
         (input_gradient,) = torch.autograd.grad(loss, perturbed)
         candidate = perturbed.detach() + step_size * input_gradient.sign()
 
@@ -67,6 +69,8 @@ def spiking_pgd(model, x, y, epsilon, step_size, steps, rho, random_start=True):
     model.eval()
     model.set_threshold(rho)
     model.set_spiking_state(True)
+    # The first pass must use this batch, even if a previous attack used
+    # images of exactly the same shape.
     _reset_spiking(model)
     try:
         adversarial = _projected_gradient_steps(model, x, y, epsilon, step_size, steps, random_start)

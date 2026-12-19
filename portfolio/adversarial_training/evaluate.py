@@ -26,6 +26,8 @@ def check_inputs(x, adv, epsilon):
 @torch.no_grad()
 def score(model, x):
     model.eval()
+    # Score both attacks with a fresh dense forward so a stale activation
+    # cannot change the prediction used to judge the attack.
     model.set_spiking_state(False)
     model.reset_state()
     logits = model(x)

@@ -80,6 +80,7 @@ def matched_pgd_steps(steps, spike_fraction):
     spike_fraction is the MAC-weighted fraction for this run. Integer steps
     can leave a residual cost difference even after matching.
     """
+    # For example, 34% of PGD-20 gives 6.8 steps, so the baseline uses 7 (35%).
     return max(1, min(steps, round(steps * spike_fraction)))
 
 

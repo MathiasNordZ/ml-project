@@ -87,6 +87,8 @@ def train_epoch(model, loader, optimizer, args, device, rho, diagnostics=False):
                            for layer in batch_norms]
                 previous_gradients = [None if p.grad is None else p.grad.clone()
                                       for p in model.parameters()]
+            # The attack raises loss by changing pixels with the weights fixed.
+            # Keep BatchNorm statistics fixed during these repeated forwards.
             adv = training_attack(model, x, y, args, rho)
             if audit_batch:
                 bn_checks.append(all(not layer.training
@@ -99,6 +101,8 @@ def train_epoch(model, loader, optimizer, args, device, rho, diagnostics=False):
                     for p, previous in zip(model.parameters(), previous_gradients)))
                 if adv.requires_grad or any(not p.requires_grad for p in model.parameters()):
                     raise ValueError("Unexpected attack detachment or frozen model parameters")
+            # Now minimise loss on the perturbed batch, updating the weights
+            # and allowing BatchNorm to collect statistics again.
             model.train()
             optimizer.zero_grad(set_to_none=True)
             logits = model(adv)
@@ -291,6 +295,8 @@ def run(args, seed):
                                       diagnostics=args.record_diagnostics)
         restore_rng(training_rng, device)
         schedule.step()
+        # Clean accuracy can rise while robustness falls. With patience disabled
+        # we still track the best robust epoch to compare with the final epoch.
         value = validation_metrics["robust_accuracy"]
         if value > best + args.min_delta:
             best, best_epoch, bad_epochs = value, epoch + 1, 0

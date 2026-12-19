@@ -26,6 +26,8 @@ def detection_auc(clean, adversarial):
     """
     if not len(clean) or not len(adversarial):
         return np.nan
+    # With this score, AUROC below 0.5 means attacked inputs tend to
+    # receive higher confidence than clean inputs in the two samples.
     return roc_auc_score(np.r_[np.zeros(len(clean)), np.ones(len(adversarial))],
                          np.r_[1-np.asarray(clean), 1-np.asarray(adversarial)])
 
@@ -40,6 +42,7 @@ def confidence_metrics(clean_logits, adv_logits, labels):
     adv = adv_logits.softmax(1).max(1).values.numpy()
     correct = clean_logits.argmax(1).eq(labels).numpy()
     robust = adv_logits.argmax(1).eq(labels).numpy()
+    # An existing classification error cannot be attributed to the attack.
     success = correct & ~robust
     selected = adv[success]
     return dict(examples=len(labels), successful_examples=int(success.sum()),

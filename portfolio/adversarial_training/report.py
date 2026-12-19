@@ -128,8 +128,8 @@ def rebuild(root, cfg, jobs):
             or any(h[k] != job[k] for h in history for k in KEYS + ["seed"])
         ):
             raise ValueError(f"Inconsistent history for {key}")
-        # Measure the validation decline within each run. Selecting a maximum
-        # can produce a positive gap even when the curve merely fluctuates.
+        # Seeds can peak at different epochs, so compute each gap before
+        # averaging. Even a fluctuating plateau can give a positive gap.
         best = history[trained["best"] - 1]["robust_accuracy"]
         final = history[-1]["robust_accuracy"]
         row = {k: job[k] for k in KEYS + ["seed"]}

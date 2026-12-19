@@ -113,6 +113,8 @@ class SpikingModule(nn.Module):
         if act_norm < 1e-10:
             return False
         
+        # Scaling both inputs equally leaves this ratio unchanged. A larger
+        # rho lets the layer reuse its output despite larger relative changes.
         relative_change = diff_norm / act_norm
         
         return relative_change >= self.rho

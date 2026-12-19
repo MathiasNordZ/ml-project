@@ -90,6 +90,8 @@ def operating_points(experiment, spike, args, params, device):
     if experiment == "rho":
         return [(rho, "", "") for rho in candidates]
 
+    # Estimate reuse for this checkpoint on training images so the test
+    # images play no part in selecting the threshold.
     calibration = list(islice(loader(params.dataset, True, args, device),
                               args.calibration_batches))
     fractions = measure_rho_candidates(spike, calibration, params, device)

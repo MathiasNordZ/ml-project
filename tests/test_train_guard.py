@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from train_guard import POLICY, assess, parse_epoch, run_guarded
+from train_guard import assess, parse_epoch, run_guarded
 
 
 def history(accuracy=.8, loss=.5):

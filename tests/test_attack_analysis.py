@@ -14,12 +14,12 @@ from torch import nn
 
 from portfolio.attacks import spiking_pgd
 from portfolio.advanced.common import forward_counter, save_tensor
-from portfolio.c_level.gradients import observe_gradients, check_replay, deterministic_gradients
-from portfolio.c_level.report import confidence_metrics, detection_auc, aggregate_seeds
+from portfolio.attack_analysis.gradients import observe_gradients, check_replay, deterministic_gradients
+from portfolio.attack_analysis.report import confidence_metrics, detection_auc, aggregate_seeds
 from spiking import SpikingModel
 
 
-class CLevelTests(unittest.TestCase):
+class AttackAnalysisTests(unittest.TestCase):
     def setUp(self):
         torch.set_num_threads(1)
         torch.manual_seed(9)
@@ -96,7 +96,7 @@ class CLevelTests(unittest.TestCase):
         self.assertEqual(audit['ordinary_repeat_max_abs_difference'], .5)
 
     def test_incomplete_report_does_not_publish_output(self):
-        from portfolio.c_level.report import main
+        from portfolio.attack_analysis.report import main
         with tempfile.TemporaryDirectory() as temporary:
             source = Path(temporary)/'input'/'cohort'
             source.mkdir(parents=True)

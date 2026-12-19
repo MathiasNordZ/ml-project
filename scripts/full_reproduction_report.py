@@ -1,7 +1,6 @@
 """Adapters for new results; original report and evaluation code remains unchanged."""
 
 import argparse
-import csv
 import json
 import math
 import re
@@ -96,6 +95,7 @@ def pilots(folder, output, smoke):
 
 
 def figures(folder, output):
+    folder = folder.resolve()
     from portfolio.plot_report import main_figures, sensitivity_figures
     from portfolio.report_data import load_main, load_summary
     from portfolio.plot_sensitivity import plot_epsilon
@@ -109,6 +109,8 @@ def figures(folder, output):
             subprocess.run([sys.executable, "-B", str(ROOT / "scripts/plot_sensitivity.py"),
                 experiment, "--csv", str(directory / "per_seed.csv"), "--budget", str(budget)],
                 cwd=output, check=True)
+    # Keep the standalone plotter compatible with historical figure inventories.
+    (output / "figures/sensitivity_v2").rename(output / "figures/sensitivity")
     plot_epsilon(folder / "sensitivity/epsilon/summary_full", output / "sensitivity_details")
 
 
@@ -241,7 +243,7 @@ def estimate(output, config):
             "measured 64-image attack cost; full test and conservative 4 × 29 candidate calibration allowance; 5 seeds")
 
     for mode in ("confidence", "gradients"):
-        for directory in sorted((smoke / "raw/c_level" / mode).iterdir()):
+        for directory in sorted((smoke / "raw/attack_analysis" / mode).iterdir()):
             spec = json.loads((directory / "config.json").read_text())
             seconds = 0.
             for path in directory.glob("batch*_*.pt"):

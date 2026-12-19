@@ -5,8 +5,8 @@ import numpy as np
 import pandas as pd
 
 from portfolio import plot_style
-from portfolio.c_level.report import aggregate_seeds
-from portfolio.c_level.plot_gradients import KEYS, METRICS, verify_summary, make_figure
+from portfolio.attack_analysis.report import aggregate_seeds
+from portfolio.attack_analysis.plot_gradients import KEYS, METRICS, verify_summary, make_figure
 
 
 class GradientPlotTests(unittest.TestCase):

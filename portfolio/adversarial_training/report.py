@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 import pandas as pd
 
-from portfolio.c_level.report import aggregate_seeds
+from portfolio.attack_analysis.report import aggregate_seeds
 
 from .config import plan
 from .plot import figures
@@ -22,6 +22,11 @@ COSTS = [
 
 
 def summarize(frame):
+    """Pair each method with PGD training on the same dataset and seed.
+
+    Return the augmented seed rows and their aggregate. Pair before averaging
+    so each cost ratio has the corresponding seed's PGD cost as denominator.
+    """
     baseline = frame[frame.method == "pgd"].set_index(["dataset", "seed"])
     peers = baseline.loc[frame.set_index(["dataset", "seed"]).index].reset_index(drop=True)
     frame = frame.reset_index(drop=True).copy()
@@ -96,6 +101,7 @@ def projection(row, probe, size):
 
 
 def rebuild(root, cfg, jobs):
+    """Rebuild tables and figures from completed jobs without loading model weights."""
     from .run import TEST_SIZE, atomic_text, read, result
 
     if not jobs or jobs != plan(cfg["seeds"]):
@@ -114,6 +120,8 @@ def rebuild(root, cfg, jobs):
             or any(h[k] != job[k] for h in history for k in KEYS + ["seed"])
         ):
             raise ValueError(f"Inconsistent history for {key}")
+        # Measure the validation decline within each run. Selecting a maximum
+        # can produce a positive gap even when the curve merely fluctuates.
         best = history[trained["best"] - 1]["robust_accuracy"]
         final = history[-1]["robust_accuracy"]
         row = {k: job[k] for k in KEYS + ["seed"]}

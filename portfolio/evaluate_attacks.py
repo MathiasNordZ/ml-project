@@ -73,6 +73,11 @@ def measure_rho_candidates(spike_model, batches, args, device):
 
 
 def matched_pgd_steps(steps, spike_fraction):
+    """Round achieved Spiking-PGD work to dense iterations, bounded by 1 and steps.
+
+    spike_fraction is the MAC-weighted fraction for this run. Integer steps
+    can leave a residual cost difference even after matching.
+    """
     return max(1, min(steps, round(steps * spike_fraction)))
 
 

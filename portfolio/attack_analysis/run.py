@@ -1,4 +1,4 @@
-"""Resumable C-level experiments; existing attacks and results are read-only."""
+"""Resumable confidence and gradient experiments; existing attacks and results are read-only."""
 import argparse
 import copy
 from contextlib import nullcontext
@@ -15,7 +15,7 @@ from portfolio.common import get_device, load_checkpoint_model, make_dataset, se
 from portfolio.evaluate_attacks import matched_pgd_steps, seed_attack, timed_attack
 from portfolio.advanced.common import (checkpoint_identity, configure, forward_counter,
     full_forward_macs, hardware, save_tensor)
-from portfolio.c_level.gradients import observe_gradients, check_replay, deterministic_gradients
+from portfolio.attack_analysis.gradients import observe_gradients, check_replay, deterministic_gradients
 from spiking import SpikingModel
 
 ATTACKS = ['full_pgd', 'early_stopped_pgd', 'spiking_pgd']
@@ -218,7 +218,8 @@ def main():
     p.add_argument('--checkpoint-dir', type=Path, default=Path('checkpoints'))
     p.add_argument('--calibration-dir', type=Path, default=Path('results/sensitivity/epsilon/batches'))
     p.add_argument('--data-dir', type=Path, default=Path('data'))
-    p.add_argument('--output', type=Path, default=Path('results/c_level'))
+    output = 'results/c_level' if __package__ == 'portfolio.c_level' else 'results/attack_analysis'
+    p.add_argument('--output', type=Path, default=Path(output))
     p.add_argument('--smoke-test', action='store_true', help='4 real images, 3 steps; use a separate output')
     args = p.parse_args()
     numbers = [*args.rhos, *(args.budget_rhos or [])]

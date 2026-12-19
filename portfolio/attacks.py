@@ -1,4 +1,4 @@
-"""PGD-family attacks used by the experiment scaffold."""
+"""Dense and Spiking-PGD share the same pixel update and perturbation bounds."""
 
 from __future__ import annotations
 
@@ -19,43 +19,58 @@ def _reset_spiking(model) -> None:
         model.reset_precision_tracking()
 
 
+def _projected_gradient_steps(model, images, labels, epsilon, step_size, steps, random_start):
+    """Maximise classification loss within epsilon of each original pixel."""
+    clean = images.detach()
+    if random_start:
+        noise = torch.empty_like(clean).uniform_(-epsilon, epsilon)
+        perturbed = clean + noise
+    else:
+        perturbed = clean.clone()
+    perturbed = perturbed.clamp(0, 1)
+
+    for _ in range(steps):
+        # Each step needs only the gradient at the current image. Detaching
+        # keeps autograd from building a graph through the entire attack.
+        perturbed = perturbed.detach().requires_grad_(True)
+        loss = F.cross_entropy(model(perturbed), labels)
+        (input_gradient,) = torch.autograd.grad(loss, perturbed)
+        candidate = perturbed.detach() + step_size * input_gradient.sign()
+
+        # Always measure distance from the clean image. Clipping relative to
+        # the previous step would let the perturbation grow past epsilon.
+        bounded = torch.minimum(candidate, clean + epsilon)
+        perturbed = torch.maximum(bounded, clean - epsilon).clamp(0, 1)
+    return perturbed.detach()
+
+
 def pgd(model, x, y, epsilon, step_size, steps, random_start=True):
-    """L-infinity PGD. Inputs are assumed to be in [0, 1]."""
+    """Run dense PGD on images in [0, 1], even when the model supports reuse."""
     model.eval()
     _set_spiking(model, False)
     _reset_spiking(model)
-    x0 = x.detach()
-    adv = x0 + torch.empty_like(x0).uniform_(-epsilon, epsilon) if random_start else x0.clone()
-    adv = adv.clamp(0, 1)
-    for _ in range(steps):
-        adv = adv.detach().requires_grad_(True)
-        loss = F.cross_entropy(model(adv), y)
-        (grad,) = torch.autograd.grad(loss, adv)
-        adv = adv.detach() + step_size * grad.sign()
-        adv = torch.maximum(torch.minimum(adv, x0 + epsilon), x0 - epsilon).clamp(0, 1)
-    return adv.detach()
+    return _projected_gradient_steps(model, x, y, epsilon, step_size, steps, random_start)
 
 
 def spiking_pgd(model, x, y, epsilon, step_size, steps, rho, random_start=True):
-    """Spiking-PGD using the paper checkout's SpikingModel wrapper."""
+    """Return adversarial images and the MAC-weighted fraction of dense forwards.
+
+    The upstream wrapper compares layer inputs across iterations of this attack.
+    A change below rho allows reuse of the cached output with a surrogate
+    backward pass. Clear the cache between attacks, including on failure.
+    """
     if not isinstance(model, SpikingModel):
         raise TypeError("Spiking-PGD requires a SpikingModel-wrapped network")
     model.eval()
     model.set_threshold(rho)
     model.set_spiking_state(True)
     _reset_spiking(model)
-    x0 = x.detach()
-    adv = x0 + torch.empty_like(x0).uniform_(-epsilon, epsilon) if random_start else x0.clone()
-    adv = adv.clamp(0, 1)
     try:
-        for _ in range(steps):
-            adv = adv.detach().requires_grad_(True)
-            loss = F.cross_entropy(model(adv), y)
-            (grad,) = torch.autograd.grad(loss, adv)
-            adv = adv.detach() + step_size * grad.sign()
-            adv = torch.maximum(torch.minimum(adv, x0 + epsilon), x0 - epsilon).clamp(0, 1)
-        precision = model.get_precision()["overall"]
+        adversarial = _projected_gradient_steps(model, x, y, epsilon, step_size, steps, random_start)
+        # The wrapper calls this "precision". It measures forward work, so
+        # 0.25 means the attack used a quarter of the dense forward MACs.
+        compute_fraction = model.get_precision()["overall"]
+        return adversarial, compute_fraction
     finally:
         model.set_spiking_state(False)
         model.reset_state()
-    return adv.detach(), precision

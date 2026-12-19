@@ -9,7 +9,7 @@ import pandas as pd
 
 from portfolio import plot_style
 from portfolio.advanced.common import publish, save_csv
-from portfolio.c_level.report import aggregate_seeds, save_figure
+from portfolio.attack_analysis.report import aggregate_seeds, save_figure
 
 KEYS = ['dataset', 'arch', 'method', 'attack', 'rho']
 METRICS = ['cosine', 'trace_compute_fraction']
@@ -140,8 +140,11 @@ def make_figure(summary, *, versus_rho=False, annotate=True):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--input', type=Path, default=Path('results/c_level/gradient_report_v3'))
-    parser.add_argument('--output', type=Path, default=Path('figures/gradient_diagnosis_v3'))
+    legacy = __package__ == 'portfolio.c_level'
+    source = 'results/c_level/gradient_report_v3' if legacy else 'results/attack_analysis/gradient_report'
+    figures = 'figures/gradient_diagnosis_v3' if legacy else 'figures/gradient_diagnosis'
+    parser.add_argument('--input', type=Path, default=Path(source))
+    parser.add_argument('--output', type=Path, default=Path(figures))
     parser.add_argument('--no-rho-labels', action='store_true')
     args = parser.parse_args()
     per_seed = pd.read_csv(args.input/'per_seed.csv')

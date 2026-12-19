@@ -1,11 +1,10 @@
-"""Sequential B jobs with immutable results and attempt-level accounting."""
+"""Train paired SmallCNN models and evaluate their best and final checkpoints."""
 
 import fcntl
 import hashlib
 import json
 import shlex
 import signal
-import subprocess
 import sys
 import time
 import traceback
@@ -30,6 +29,7 @@ from full_reproduction import (
     utc,
     write_json,
 )
+from run_project import git_metadata
 from verify_snapshot import sha256
 
 from portfolio.common import load_checkpoint_model, make_dataset
@@ -46,6 +46,7 @@ def read(path):
 
 
 def require(path, value):
+    """Save a run setting once and reject changes when resuming."""
     json.dumps(value, allow_nan=False)
     if not path.exists():
         write_json(path, value)
@@ -74,7 +75,7 @@ def locked(root):
     if (root / "configuration.json").exists() and read(root / "configuration.json").get(
         "protocol"
     ) != "B1":
-        raise ValueError("Not a B run")
+        raise ValueError("Not an adversarial training run")
     with (root / ".b.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield
@@ -91,7 +92,7 @@ def timings(root):
     totals = frame.groupby("kind").seconds.sum().to_string()
     atomic_text(
         root / "compute_report.md",
-        f"# B compute\n\nRecorded allocated GPU hours {hours:.5f}. "
+        f"# Adversarial training compute\n\nRecorded allocated GPU hours {hours:.5f}. "
         f"Unknown interruptions {sum('seconds' not in r for r in rows)}. "
         "Includes timed attempts and failed jobs. Excludes CPU reporting, "
         "initial data checks and unknown interruption intervals.\n\n"
@@ -126,6 +127,11 @@ def result(root, key, verify_files=True):
 
 
 def task(root, key, kind, device, work, folder=None, inputs=None):
+    """Return a verified result for matching inputs or time a new attempt at work.
+
+    A receipt binds the raw result to its input and output hashes. An attempt
+    log alone does not establish completion after an interruption.
+    """
     receipt = root / "state" / (key + ".json")
     path = root / "raw" / (key + ".json")
     if receipt.exists():
@@ -177,49 +183,58 @@ def pipeline(root, cfg, jobs):
     partitions, diagnostics = {}, {}
     for name in DATASETS:
         args = arguments(root, cfg, dict(dataset=name, method="spiking"))
-        part = partitions[name] = Partition(args)
-        train_digest = hashlib.sha256(part.data.data.tobytes())
-        labels = part.data.targets if name == "cifar10" else part.data.labels
+        partition = Partition(args)
+        partitions[name] = partition
+        train_digest = hashlib.sha256(partition.data.data.tobytes())
+        labels = partition.data.targets if name == "cifar10" else partition.data.labels
         train_digest.update(torch.as_tensor(labels).numpy().tobytes())
         require(root / "state" / f"input_{name}.json", dict(sha256=train_digest.hexdigest()))
-        diag = diagnostics[name] = task(
-            root, "probe_" + name, "calibration", device, partial(part.diagnose, args, device)
+        probe = task(
+            root, "probe_" + name, "calibration", device, partial(partition.diagnose, args, device)
         )
-        if part.digest != diag["split"]:
+        diagnostics[name] = probe
+        if partition.digest != probe["split"]:
             raise ValueError("Training partition changed")
-        print(f"{name} calibration {diag}", flush=True)
+        print(f"{name} calibration {probe}", flush=True)
     if cfg["mode"] == "calibrate":
         return
 
-    test = {d: make_dataset(d, cfg["training"]["data_dir"], train=False) for d in DATASETS}
-    for d, data in test.items():
-        if len(data) != TEST_SIZE[d]:
-            raise ValueError(f"Unexpected {d} test size")
+    test_sets = {
+        name: make_dataset(name, cfg["training"]["data_dir"], train=False)
+        for name in DATASETS
+    }
+    for name, data in test_sets.items():
+        if len(data) != TEST_SIZE[name]:
+            raise ValueError(f"Unexpected {name} test size")
     require(root / "data_hashes.json", input_inventory(ROOT / cfg["training"]["data_dir"]))
-    initial = {}
+    # Compare training methods in pairs. A different initialisation or
+    # validation split would confound the effect of the training attack.
+    initial_weights = {}
     started = time.perf_counter()
-    fresh = 0
+    new_training_jobs = 0
     for index, job in enumerate(jobs, 1):
         name, seed, key = job["dataset"], job["seed"], job["id"]
         args = arguments(root, cfg, job)
         folder = directory(args, seed)
-        unit = diagnostics[name]["unit_macs"]
+        macs_per_forward = diagnostics[name]["unit_macs"]
         if not (root / "state" / ("train_" + key + ".json")).exists():
-            fresh += 1
+            new_training_jobs += 1
         trained = task(
             root,
             "train_" + key,
             "training",
             device,
-            partial(fit, args, seed, partitions[name], unit, device),
+            partial(fit, args, seed, partitions[name], macs_per_forward, device),
             folder,
         )
         if (
-            initial.setdefault((name, seed), trained["initial"]) != trained["initial"]
+            initial_weights.setdefault((name, seed), trained["initial"]) != trained["initial"]
             or trained["split"] != partitions[name].digest
         ):
             raise ValueError("Mismatched paired initialization or partition")
-        seen, roles = {}, {}
+        # The final epoch can also win on validation. Keep both labels in
+        # the report, but evaluate each set of weights only once.
+        epoch_by_weights, roles = {}, {}
         for role in ("best", "final"):
             epoch = trained[role]
             path = folder / f"epoch{epoch:04d}.pt"
@@ -228,19 +243,21 @@ def pipeline(root, cfg, jobs):
             digest = hashlib.sha256()
             for tensor in state["state_dict"].values():
                 digest.update(tensor.numpy().tobytes())
-            identity = digest.hexdigest()
-            roles[role] = seen.setdefault(identity, epoch)
+            weights_hash = digest.hexdigest()
+            roles[role] = epoch_by_weights.setdefault(weights_hash, epoch)
             if role == "final" and roles[role] == roles["best"]:
                 continue
 
-            score = partial(evaluate_checkpoint, path, device, test[name], args, cfg["eval_rho"], unit)
+            score = partial(
+                evaluate_checkpoint, path, device, test_sets[name], args, cfg["eval_rho"], macs_per_forward
+            )
 
-            task(root, f"eval_{key}_{epoch}", "evaluation", device, score, inputs=identity)
+            task(root, f"eval_{key}_{epoch}", "evaluation", device, score, inputs=weights_hash)
         require(root / "state" / ("roles_" + key + ".json"), roles)
         remaining = sum(
             not (root / "state" / ("train_" + j["id"] + ".json")).exists() for j in jobs[index:]
         )
-        eta = (time.perf_counter() - started) * remaining / max(fresh, 1) / 3600
+        eta = (time.perf_counter() - started) * remaining / max(new_training_jobs, 1) / 3600
         print(f"[{index}/{len(jobs)}] {key} rough remaining {eta:.2f} h", flush=True)
 
 
@@ -273,8 +290,13 @@ def execute(root, options, report):
             ).encode()
         ).hexdigest()[:10]
         root = root.with_name(root.name + "_" + suffix)
+    # Resolve older default runs only after adding any protocol-specific suffix.
+    if options.output is None and not root.exists():
+        legacy = root.with_name(root.name.replace("adversarial_training", "b_level_v1", 1))
+        if (legacy / "configuration.json").is_file():
+            root = legacy
     if report and not (root / "configuration.json").exists():
-        raise ValueError("Missing B run")
+        raise ValueError("Missing adversarial training run")
     with locked(root):
         if report:
             return rebuild(root, read(root / "configuration.json"), read(root / "plan.json"))
@@ -296,30 +318,25 @@ def execute(root, options, report):
             test_steps=20,
             sources=source_inventory(),
         )
-        for file in ("portfolio/b_level/README.md", "tests/test_b_level.py"):
-            if (ROOT / file).exists():
-                cfg["sources"][file] = sha256(ROOT / file)
+        test_file = "tests/test_adversarial_training.py"
+        if (ROOT / test_file).exists():
+            cfg["sources"][test_file] = sha256(ROOT / test_file)
         require(root / "configuration.json", cfg)
         for d in ("raw", "logs", "state", "checkpoints"):
             (root / d).mkdir(exist_ok=True)
         jobs = plan(options.seeds) if options.mode != "calibrate" else []
         require(root / "plan.json", jobs)
         if not (root / "git_head.txt").exists() or not (root / "environment_freeze.txt").exists():
-            atomic_text(
-                root / "git_head.txt",
-                subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True),
-            )
-            atomic_text(
-                root / "git_status.txt",
-                subprocess.check_output(["git", "status", "--short"], cwd=ROOT, text=True),
-            )
+            head, status = git_metadata()
+            atomic_text(root / "git_head.txt", head)
+            atomic_text(root / "git_status.txt", status)
             atomic_text(
                 root / "environment_freeze.txt",
                 "".join(f"{k}=={v}\n" for k, v in sorted(observed["packages"].items())),
             )
         with (root / "commands.txt").open("a") as stream:
             print(shlex.join([sys.executable, *sys.argv]), file=stream)
-        print(f"B {options.mode} at {root}, {len(jobs)} training jobs", flush=True)
+        print(f"Adversarial training {options.mode} at {root}, {len(jobs)} training jobs", flush=True)
         if options.plan_only:
             return
 
@@ -341,6 +358,7 @@ def run_experiment(root, options, observed, cfg, jobs):
     pipeline(root, cfg, jobs)
     if jobs:
         if options.mode == "smoke":
+            # Repeat the smoke run to catch jobs that silently rerun on resume.
             attempts = list((root / "state").glob("attempt*"))
             pipeline(root, cfg, jobs)
             if len(attempts) != len(list((root / "state").glob("attempt*"))):

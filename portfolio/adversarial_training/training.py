@@ -1,4 +1,4 @@
-"""B-only adapters around the existing immutable epoch trainer."""
+"""Adversarial training adapters around the existing immutable epoch trainer."""
 
 import hashlib
 import json

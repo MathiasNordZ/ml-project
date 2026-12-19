@@ -12,18 +12,18 @@ import torch
 from torch.utils.data import TensorDataset
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-import run_b_level
+import run_adversarial_training
 import run_project
 
-from portfolio.b_level import run, training
-from portfolio.b_level.config import plan
-from portfolio.b_level.evaluate import attack, check_inputs, evaluate, score
-from portfolio.b_level.report import summarize
+from portfolio.adversarial_training import run, training
+from portfolio.adversarial_training.config import plan
+from portfolio.adversarial_training.evaluate import attack, check_inputs, evaluate, score
+from portfolio.adversarial_training.report import summarize
 from portfolio.common import SMALLCNN_ARCH, make_model
 from spiking import SpikingModel
 
 
-class BLevelTests(unittest.TestCase):
+class AdversarialTrainingTests(unittest.TestCase):
     def setUp(self):
         self.previous = torch.get_num_threads()
         torch.set_num_threads(1)
@@ -42,15 +42,34 @@ class BLevelTests(unittest.TestCase):
             with patch.object(
                 sys,
                 "argv",
-                ["runner", "b", "--device", "cpu", "--plan-only", "--output", str(self.root)],
+                ["runner", "adversarial-training", "--device", "cpu", "--plan-only", "--output", str(self.root)],
             ):
                 run_project.main()
             legacy.assert_not_called()
             self.assertEqual(run.read(self.root / "plan.json"), plan())
             with self.assertRaises(ValueError):
-                run_b_level.main(
+                run_adversarial_training.main(
                     ["--smoke", "--plan-only", "--device", "cpu", "--output", str(self.root)]
                 )
+
+    def test_combined_command_aliases(self):
+        """Both spellings must forward the same device, output and fixed thresholds."""
+        for flags in [
+            ("--include-training", "--training-output", "--training-rho", "--evaluation-rho"),
+            ("--include-b", "--b-output", "--b-rho", "--b-eval-rho"),
+        ]:
+            include, output, rho, eval_rho = flags
+            args = ["runner", "full", include, "--plan-only", "--device", "cpu",
+                    output, str(self.root), rho, "0.012", eval_rho, "0.012"]
+            with self.subTest(include=include), patch.object(sys, "argv", args), \
+                    patch("full_reproduction.main") as study, \
+                    patch("run_adversarial_training.main") as training:
+                run_project.main()
+                study.assert_called_once_with(["--plan-only", "--device", "cpu"])
+                training.assert_called_once_with([
+                    "--device", "cpu", "--output", str(self.root), "--rho", "0.012",
+                    "--eval-rho", "0.012", "--plan-only",
+                ])
 
     def test_paired_intervals(self):
         rows = []
@@ -120,7 +139,7 @@ class BLevelTests(unittest.TestCase):
             patch.object(training, "make_dataset", return_value=data) as load,
             patch.object(run, "make_dataset", side_effect=AssertionError),
         ):
-            run_b_level.main(["--calibrate", "--device", "cpu", "--output", str(self.root)])
+            run_adversarial_training.main(["--calibrate", "--device", "cpu", "--output", str(self.root)])
         self.assertEqual(load.call_count, 2)
         self.assertTrue(all(c.kwargs["train"] for c in load.call_args_list))
         for name in ("cifar10", "svhn"):
@@ -147,20 +166,20 @@ class BLevelTests(unittest.TestCase):
         ):
             with patch.object(training, "save_tensor", side_effect=interrupt):
                 with self.assertRaises(KeyboardInterrupt):
-                    run_b_level.main(argv)
+                    run_adversarial_training.main(argv)
             first = next(self.root.rglob("epoch0001.pt"))
             stamp = first.stat().st_mtime_ns
-            run_b_level.main(argv)
+            run_adversarial_training.main(argv)
             self.assertEqual(stamp, first.stat().st_mtime_ns)
             self.assertTrue(first.with_suffix(".csv").exists())
             self.assertEqual(len(list((self.root / "raw").glob("train*"))), 6)
             self.assertEqual(len(list((self.root / "figures").glob("*.pdf"))), 4)
             self.assertIn("failed", (self.root / "timings.csv").read_text())
             with patch.object(run, "runtime", side_effect=AssertionError):
-                run_b_level.main(argv, report=True)
+                run_adversarial_training.main(argv, report=True)
             first.write_bytes(b"broken")
             with self.assertRaisesRegex(ValueError, "Corrupt checkpoint"):
-                run_b_level.main(argv)
+                run_adversarial_training.main(argv)
 
     def test_unowned_directory(self):
         self.root.mkdir()

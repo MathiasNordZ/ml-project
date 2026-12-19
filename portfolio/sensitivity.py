@@ -12,6 +12,7 @@ from itertools import islice, product
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from types import SimpleNamespace
+from typing import NamedTuple
 
 import torch
 from torch.utils.data import DataLoader
@@ -78,6 +79,11 @@ def loader(dataset, train, args, device):
 
 
 def operating_points(experiment, spike, args, params, device):
+    """Return (rho, requested budget, calibration fraction) triples for a checkpoint.
+
+    Use the nearest training-batch MAC fraction for each target. The threshold
+    sweep instead evaluates every candidate without assigning a target.
+    """
     candidates = [float(value) for value in args.rho_candidates.split(",")]
     if experiment == "rho":
         return [(rho, "", "") for rho in candidates]
@@ -86,54 +92,68 @@ def operating_points(experiment, spike, args, params, device):
                               args.calibration_batches))
     fractions = measure_rho_candidates(spike, calibration, params, device)
     budgets = [0.25] if experiment == "restarts" else args.budgets
-    return [
-        (rho, budget, fractions[rho])
-        for budget in budgets
-        for rho in [min(fractions, key=lambda value: abs(fractions[value] - budget))]
-    ]
+    points = []
+    for budget in budgets:
+        rho = min(fractions, key=lambda candidate: abs(fractions[candidate] - budget))
+        points.append((rho, budget, fractions[rho]))
+    return points
+
+
+class AttackRun(NamedTuple):
+    """One random start. Each entry in correct refers to one image in the batch."""
+
+    correct: torch.Tensor
+    seconds: float
+    compute_fraction: float
+    steps: int
 
 
 def evaluate_batch(base, spike, points, x, y, batch, params, device):
+    """Return attack rows for one batch, pairing random starts across methods."""
     experiment = params.experiment
-    checkpoints = (1, 3, 5) if experiment == "restarts" else (1,)
+    restart_counts = (1, 3, 5) if experiment == "restarts" else (1,)
     with torch.no_grad():
         clean_correct = base(x).argmax(1).eq(y).sum().item()
     rows = []
-    full_macs = None
+    dense_attack_macs = None
     layers = {name: layer for name, layer in spike.model.named_modules()
               if isinstance(layer, SpikingModule)}
 
-    def attack(steps, restart, model=base, rho=None):
+    def run_attack(steps, restart, rho=None):
         # Pair random starts across methods and configurations. Each restart
         # has a distinct stream for this batch and seed.
         seed_attack(params.seed * 1_000_000 + restart * 100_000, batch)
         if rho is None:
             adv, elapsed = timed_attack(
-                lambda: pgd(model, x, y, params.epsilon, params.step_size, steps), device
+                lambda: pgd(base, x, y, params.epsilon, params.step_size, steps), device
             )
             fraction = steps / STEPS
         else:
             (adv, fraction), elapsed = timed_attack(
-                lambda: spiking_pgd(model, x, y, params.epsilon, params.step_size,
+                lambda: spiking_pgd(spike, x, y, params.epsilon, params.step_size,
                                     steps, rho), device
             )
+        # Score every attack with the same dense model. Reusing activations
+        # here would mix approximation error into the accuracy comparison.
         with torch.no_grad():
             correct = base(adv).argmax(1).eq(y)
-        return correct, elapsed, fraction
+        return AttackRun(correct, elapsed, fraction, steps)
 
-    def record(name, runs, rho="", budget="", calibration="", matched=None, layer_runs=()):
-        cumulative = torch.ones_like(y, dtype=torch.bool)
+    def record_restarts(name, runs, rho="", budget="", calibration="", matched=None, layer_runs=()):
+        still_correct = torch.ones_like(y, dtype=torch.bool)
         compute = elapsed = gap = 0.0
         steps = 0
-        for index, (correct, seconds, fraction, iterations) in enumerate(runs):
-            cumulative &= correct
-            elapsed += seconds
-            compute += fraction
-            steps += iterations
+        for index, run in enumerate(runs):
+            # A single failure persists at later restart counts. Costs accumulate
+            # over every start, relative to one dense PGD-20 attack.
+            still_correct &= run.correct
+            elapsed += run.seconds
+            compute += run.compute_fraction
+            steps += run.steps
             if matched is not None:
-                gap += abs(fraction - matched[index][2])
+                gap += abs(run.compute_fraction - matched[index].compute_fraction)
             count = index + 1
-            if count not in checkpoints:
+            if count not in restart_counts:
                 continue
             layer_stats = ({
                 layer: statistics.mean(run[layer] for run in layer_runs[:count])
@@ -142,29 +162,44 @@ def evaluate_batch(base, spike, points, x, y, batch, params, device):
             rows.append(dict(
                 attack=name, target_budget=budget, rho=rho, calibration_fraction=calibration,
                 restarts=count, batch=batch, examples=y.numel(), clean_correct=clean_correct,
-                robust_correct=cumulative.sum().item(), steps=steps,
+                robust_correct=still_correct.sum().item(), steps=steps,
                 compute_fraction=compute, compute_gap=gap, seconds=elapsed,
                 layer_recompute=json.dumps(layer_stats, sort_keys=True),
             ))
 
-    full_runs = [(*attack(STEPS, i), STEPS) for i in range(checkpoints[-1])]
-    record("full_pgd", full_runs, budget=1.0)
-    for rho in dict.fromkeys(point[0] for point in points):
+    restarts = range(restart_counts[-1])
+    full_runs = [run_attack(STEPS, restart) for restart in restarts]
+    record_restarts("full_pgd", full_runs, budget=1.0)
+
+    # Two budgets can select the same rho. Run that attack once, then write
+    # a row for each requested budget so the summary can group across seeds.
+    budgets_by_rho = defaultdict(list)
+    for rho, budget, calibration in points:
+        budgets_by_rho[rho].append((budget, calibration))
+
+    for rho, budgets in budgets_by_rho.items():
         spike_runs, early_runs, layer_runs = [], [], []
-        for i in range(checkpoints[-1]):
-            correct, elapsed, fraction = attack(STEPS, i, spike, rho)
-            full_macs = STEPS * sum(layer.last_macs for layer in layers.values())
+        for restart in restarts:
+            spike_run = run_attack(STEPS, restart, rho)
+            spike_runs.append(spike_run)
+            dense_attack_macs = STEPS * sum(layer.last_macs for layer in layers.values())
             layer_runs.append({name: layer.get_precision() for name, layer in layers.items()})
-            spike_runs.append((correct, elapsed, fraction, STEPS))
-            steps = matched_pgd_steps(STEPS, fraction)
-            early_runs.append(full_runs[i] if steps == STEPS else (*attack(steps, i), steps))
-        for _, budget, calibration in (point for point in points if point[0] == rho):
-            record("spiking_pgd", spike_runs, rho, budget, calibration,
-                   matched=early_runs, layer_runs=layer_runs)
-            record("early_stopped_pgd", early_runs, rho, budget, calibration,
-                   matched=spike_runs)
+
+            # Match the work observed on this batch. The training batches used
+            # for calibration can have a different rate of activation reuse.
+            early_steps = matched_pgd_steps(STEPS, spike_run.compute_fraction)
+            if early_steps == STEPS:
+                early_runs.append(full_runs[restart])
+            else:
+                early_runs.append(run_attack(early_steps, restart))
+
+        for budget, calibration in budgets:
+            record_restarts("spiking_pgd", spike_runs, rho, budget, calibration,
+                            matched=early_runs, layer_runs=layer_runs)
+            record_restarts("early_stopped_pgd", early_runs, rho, budget, calibration,
+                            matched=spike_runs)
     for row in rows:
-        row["forward_macs"] = round(row["compute_fraction"] * full_macs)
+        row["forward_macs"] = round(row["compute_fraction"] * dense_attack_macs)
     return rows
 
 
@@ -203,6 +238,7 @@ SEED_METRICS = [
 
 
 def summarize(configurations, folder):
+    """Weight batches by example count within a seed, then give each seed equal weight."""
     seeds = []
     for spec, path in configurations:
         groups = defaultdict(list)

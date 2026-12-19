@@ -136,7 +136,7 @@ def main():
     delta = pd.read_csv(args.run_dir / "delta_aggregate.csv")
     seeds = pd.read_csv(args.run_dir / "per_seed.csv")
     count = seeds["seed"].nunique()
-    note = "Mean ± SD across five seeds." if count == 5 else f"{count} seed(s)."
+    note = "Mean ± sample SD across 5 seeds." if count == 5 else f"{count} seed(s)."
     manifest = args.run_dir / "configurations.json"
     if manifest.exists():
         if any(run["spec"]["max_batches"] for run in json.loads(manifest.read_text())):

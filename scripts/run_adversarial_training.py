@@ -1,4 +1,6 @@
 """Run the adversarial training comparison on its own or after the main study."""
+# OpenAI Codex added descriptive aliases for the training extension and
+# checked that the combined command forwards both thresholds independently.
 
 import argparse
 import sys

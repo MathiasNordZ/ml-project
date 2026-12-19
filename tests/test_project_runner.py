@@ -1,4 +1,6 @@
 """Protect original artifacts when choosing a report output directory."""
+# OpenAI Codex added Git metadata tests for running from an extracted ZIP,
+# including extraction inside an unrelated checkout.
 
 from pathlib import Path
 import sys

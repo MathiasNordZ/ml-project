@@ -1,4 +1,7 @@
 """Dense and Spiking-PGD share the same pixel update and perturbation bounds."""
+# ChatGPT and OpenAI Codex assisted with adapting the paper's attack for this study.
+# The shared pixel update lets us compare dense PGD with Hou, Gao and Liu's
+# activation reuse while keeping the perturbation constraints the same.
 
 from __future__ import annotations
 

@@ -1,4 +1,6 @@
 """Adapters for new results; original report and evaluation code remains unchanged."""
+# OpenAI Codex fixed input paths for the plotting subprocess and verified
+# that the portfolio figures can be redrawn from saved tables without training.
 
 import argparse
 import json

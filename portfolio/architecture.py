@@ -1,4 +1,7 @@
 """Evaluate the flatten-head SmallCNN and compare it with saved ResNet-18 runs."""
+# OpenAI Codex reviewed how this architecture comparison extends the attack
+# study and helped remove an unused import. Both architectures use the same
+# post-attack accuracy definition so their results can be compared directly.
 
 import argparse
 import json

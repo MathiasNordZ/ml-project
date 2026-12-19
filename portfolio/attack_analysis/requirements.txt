@@ -1,0 +1,2 @@
+# In addition to the repository requirements.txt
+scikit-learn

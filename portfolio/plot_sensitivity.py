@@ -3,6 +3,8 @@
 Install plotting dependencies with `uv pip install --python .venv/bin/python seaborn pandas`. Run
 `python -m portfolio.plot_sensitivity --summary-dir PATH` from the project root.
 """
+# OpenAI Codex checked the uncertainty labels. The paired scatter uses a 95%
+# t interval for within-seed differences. The accuracy and cost bars show sample SD.
 
 import argparse
 from dataclasses import dataclass

@@ -1,4 +1,6 @@
 """CPU regression tests with synthetic images and temporary outputs."""
+# OpenAI Codex added the command alias regression to check that both sets
+# of option names pass the same thresholds and destination to the trainer.
 
 import json
 import sys

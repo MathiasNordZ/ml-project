@@ -1,40 +1,33 @@
-# Python
+# Local Python environments and caches
 .venv/
-/reproductions/
-/saved_results/
-/reproductions.zip
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
 .coverage
-venv/
-results/
-__pycache__/
-*.py[cod]
-*.egg-info/
+.coverage.*
+htmlcov/
 
-# Data, checkpoints, logs
-data/
-checkpoint*/
-log/
-/logs/
+# Local datasets, runs and generated outputs
+/data/
+/checkpoint*/
+/results/
 /figures/
-log_train/
+/reproductions/
+/saved_results/
+/reproductions.zip
+/IDATG2208_project_code.zip
+/log/
+/logs/
+/log_train/
 *.pth
 *.pt
-
-# Paper PDF (link to arXiv instead)
-*.pdf
-
-*.csv
-*.png
-*.json
-*.tex
 *.log
-*.txt
-!/requirements*.txt
 
-# Editors / OS
+# Editors and operating systems
 .vscode/
 .idea/
 .DS_Store

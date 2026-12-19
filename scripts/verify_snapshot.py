@@ -76,6 +76,24 @@ RENAMED_SOURCES = {
 }
 
 
+# OpenAI Codex recorded the exact revisions with submission comments and
+# docstrings. Only these source files gain an additional accepted digest.
+DOCUMENTED_SOURCES = {
+    "portfolio/advanced/confidence.py": "b54e2fb113879ab625e872b6dd4b72f75953e2b6fda4dd4e5e76cf29df83d271",
+    "portfolio/advanced/train.py": "a0cae753b53b1d564b6a2ae2f3eaa831534da0dd0b81df9ea96c23ab1760d35f",
+    "portfolio/architecture.py": "8751cf4fd8e79fd5dbc7bea437f83c0104336d374a37c75089f2c32922e92ac0",
+    "portfolio/attacks.py": "17cc877b17a3b4f0eb5710b069db1b1fcf0ed6fca31e3fbe09d8f85c5faed331",
+    "portfolio/c_level/gradients.py": "7088f715ca5de49cfd372d726ad1784030bc5090491262f49b95da50fb9f1601",
+    "portfolio/c_level/report.py": "96575ae5dfd0a5ce08aa24894c54434fd7724f1cefd9a97aa38a05c9360cabd6",
+    "portfolio/c_level/run.py": "999cb849b124e7fe4fe3703591093b47162af30cb11df7d8c540d7f924918211",
+    "portfolio/evaluate_attacks.py": "f45cc012c939d2fa7a47eb68b8c62cf4e68e78dabe5de83053152a13c96e89f4",
+    "portfolio/plot_architecture.py": "9a4f3bb98d35894f3c605611e5268c7af50d62b6c0b8ac7ae4b9044c31483c4a",
+    "portfolio/plot_sensitivity.py": "0e61f8e142245c780f3110afafade0452b47e9bb4a85faafa69eb9e052011b76",
+    "portfolio/sensitivity.py": "505d5c5d82326209f674f3e6f37ee2c7c84934d4243899ab648b1853393a4d36",
+    "spiking/spiking_layer.py": "774cc6bee2ab64a9b7ec505b2545067e7004ba5d531dc82fa7ca1fbe9729d2f4",
+}
+
+
 def sha256(path):
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -119,7 +137,8 @@ def main():
             else:
                 digest, size, count = sha256(path), path.stat().st_size, 1
             if digest in (SUBMISSION_SOURCES.get(name), REFACTORED_SOURCES.get(name),
-                          COMMENT_CLEANUP_SOURCES.get(name), RENAMED_SOURCES.get(name)):
+                          COMMENT_CLEANUP_SOURCES.get(name), RENAMED_SOURCES.get(name),
+                          DOCUMENTED_SOURCES.get(name)):
                 revisions.append(name)
                 continue
             if (digest, size, count) != (row["sha256"], int(row["bytes"]), int(row["files"])):

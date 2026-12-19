@@ -1,4 +1,7 @@
 """Per-seed confidence/gradient metrics, t intervals, tables and report-style plots."""
+# OpenAI Codex documented the portfolio's paired detection scores and seed
+# aggregation. The CSVs include t intervals, while the confidence and gradient
+# plots use sample standard deviations to show variation between seeds.
 import argparse
 import json
 from pathlib import Path

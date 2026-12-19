@@ -1,4 +1,6 @@
 """Check historical evidence, rebuild saved figures, or reproduce experiments."""
+# OpenAI Codex implemented optional Git metadata for extracted copies and
+# clarified which commands require the original historical experiment archive.
 
 import argparse
 import csv
@@ -149,7 +151,9 @@ def main():
     parser = argparse.ArgumentParser(
         description=__doc__,
         epilog="Use full --include-training for both studies, adversarial-training for "
-               "training alone, or training-report to rebuild a completed training run.",
+               "training alone, or training-report on a working copy of the saved run. "
+               "The historical check and report modes require the original archive and "
+               "recorded environment. With no arguments the default is report.",
     )
     # OpenAI Codex added descriptive command names and retained the original aliases.
     mode = sys.argv[1] if len(sys.argv) > 1 else None

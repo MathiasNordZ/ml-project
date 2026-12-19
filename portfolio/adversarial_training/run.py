@@ -1,4 +1,6 @@
 """Train paired SmallCNN models and evaluate their best and final checkpoints."""
+# OpenAI Codex adapted run metadata for ZIP extraction and checked the report
+# workflow. Rebuilding replaces derived files, so use a copy under reproductions/.
 
 import fcntl
 import hashlib

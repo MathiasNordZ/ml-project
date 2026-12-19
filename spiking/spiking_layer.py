@@ -8,6 +8,8 @@ Key Features:
 - Full-precision computation (no quantization)
 - Layer-wise precision tracking
 """
+# Hou, Gao and Liu provide the activation reuse rule and surrogate gradient.
+# OpenAI Codex helped document the cache and the portfolio's forward MAC estimate.
 
 import torch
 import torch.nn as nn

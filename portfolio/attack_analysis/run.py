@@ -1,4 +1,6 @@
 """Resumable confidence and gradient experiments; existing attacks and results are read-only."""
+# OpenAI Codex updated the analysis package paths and reviewed how cached
+# batch records let confidence and gradient jobs resume without duplicate attacks.
 import argparse
 import copy
 from contextlib import nullcontext

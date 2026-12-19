@@ -2,6 +2,8 @@
 
 No historical checkpoint or result is reused. Run through run_project.py full.
 """
+# OpenAI Codex helped document task recovery and made Git metadata optional.
+# The portfolio still records source hashes to detect changes when resuming.
 
 import argparse
 from datetime import datetime, timezone

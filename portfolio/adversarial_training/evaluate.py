@@ -1,4 +1,6 @@
 """Paired attacks with measured layer work and ordinary full scoring."""
+# OpenAI Codex clarified the training study's scoring rule below. It requires
+# clean correctness as well as survival of the attack, unlike the main study.
 
 import time
 

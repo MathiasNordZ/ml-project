@@ -1,4 +1,6 @@
 """Adversarial training with held-out robust validation and immutable epoch checkpoints."""
+# OpenAI Codex documented how this portfolio trainer generates adversarial
+# inputs and uses held-out PGD accuracy to select an epoch without test scores.
 
 import argparse
 import hashlib
@@ -146,7 +148,11 @@ def train_epoch(model, loader, optimizer, args, device, rho, diagnostics=False):
 
 
 def validate(model, loader, args, device, diagnostics=False):
-    """Use ordinary full-recomputation PGD and worst-case accuracy across restarts."""
+    """Validate with dense PGD, keeping the worst outcome across restarts.
+
+    Robust validation accuracy requires a correct clean prediction and a
+    correct prediction after every restart, divided by the full validation count.
+    """
     start = time.perf_counter()
     clean = robust = seen = 0
     clean_counts = torch.zeros(10, dtype=torch.long, device=device)

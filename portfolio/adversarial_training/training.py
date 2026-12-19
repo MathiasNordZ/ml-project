@@ -1,4 +1,6 @@
 """Adversarial training adapters around the existing immutable epoch trainer."""
+# OpenAI Codex reviewed how this extension reuses the validation trainer.
+# Checking the split and epoch receipts protects comparisons after a restart.
 
 import hashlib
 import json

@@ -1,4 +1,6 @@
 """Compare full PGD with compute-matched early-stop PGD and Spiking-PGD."""
+# OpenAI Codex documented how the portfolio matches dense iterations to the
+# measured forward cost of Spiking-PGD for a comparable baseline.
 
 import argparse
 import copy
@@ -178,6 +180,8 @@ def main():
         adv_full, elapsed = timed_attack(
             lambda: pgd(base, x, y, args.epsilon, args.step_size, args.steps), device
         )
+        # All three main-study scores count post-attack predictions. A clean
+        # mistake does not exclude an image from the numerator or denominator.
         full_correct = base(adv_full).argmax(1).eq(y).sum().item()
         rows.append({"attack": "full_pgd", "target_budget": 1.0,
                      "compute_fraction": 1.0, "steps": args.steps,

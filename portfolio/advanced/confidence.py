@@ -1,4 +1,6 @@
 """Save reusable attack logits and analyse confidence and softmax detection."""
+# OpenAI Codex checked how this analysis pairs saved logits by image to
+# measure confidence on successful attacks without rerunning the attack.
 
 import argparse
 import copy

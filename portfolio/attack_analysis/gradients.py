@@ -1,4 +1,6 @@
 """Compare same-input gradients using the existing attack and an exact model."""
+# OpenAI Codex documented this diagnostic extension. Comparing both gradients
+# at one input isolates cache effects from differences in attack trajectories.
 from contextlib import contextmanager
 from unittest.mock import patch
 

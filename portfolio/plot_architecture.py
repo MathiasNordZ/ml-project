@@ -1,4 +1,6 @@
 """Plot architecture results using the existing sensitivity figure style."""
+# OpenAI Codex aligned the five-seed caption with the architecture report so
+# regenerated figures identify the error bars as sample standard deviations.
 
 import argparse
 import json

@@ -1,4 +1,7 @@
 """CPU-only paired seed summaries, compact table fragments and projections."""
+# OpenAI Codex documented the paired cost and overfitting calculations and
+# checked the CPU rebuild against archived tables. The summary uses 95% Student
+# t intervals for seed means, with half-widths printed after the ± sign.
 
 import math
 from pathlib import Path
@@ -101,7 +104,12 @@ def projection(row, probe, size):
 
 
 def rebuild(root, cfg, jobs):
-    """Rebuild tables and figures from completed jobs without loading model weights."""
+    """Rebuild tables and figures from completed jobs without loading model weights.
+
+    For a full run, cfg and jobs come from configuration.json and plan.json.
+    Each training and evaluation record in raw/ needs a matching hash receipt
+    in state/. The role files link best and final epochs to those evaluations.
+    """
     from .run import TEST_SIZE, atomic_text, read, result
 
     if not jobs or jobs != plan(cfg["seeds"]):

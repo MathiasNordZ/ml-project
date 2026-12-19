@@ -1,4 +1,6 @@
 """Run resumable, one-factor-at-a-time Spiking-PGD sensitivity experiments."""
+# OpenAI Codex reviewed the portfolio's sweep and documented how reusing
+# paired starts separates changes in attack settings from random variation.
 
 import argparse
 import copy
@@ -109,7 +111,12 @@ class AttackRun(NamedTuple):
 
 
 def evaluate_batch(base, spike, points, x, y, batch, params, device):
-    """Return attack rows for one batch, pairing random starts across methods."""
+    """Return attack rows for one batch, pairing random starts across methods.
+
+    Count an image if it is classified correctly after every start so far.
+    Clean correctness is recorded separately. The main study divides this
+    post-attack count by all examples, including initial mistakes.
+    """
     experiment = params.experiment
     restart_counts = (1, 3, 5) if experiment == "restarts" else (1,)
     with torch.no_grad():

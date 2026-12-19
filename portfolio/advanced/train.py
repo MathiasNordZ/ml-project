@@ -47,6 +47,12 @@ def epoch_rho(args, epoch):
 
 
 def training_attack(model, x, y, args, rho):
+    """Return detached inputs for the parameter update, using the configured method.
+
+    FGSM-RS uses one random-start PGD step with its own step size. Only the
+    Spiking-PGD branch uses rho. Attack generation runs in evaluation mode
+    so batch normalisation statistics change only during the training pass.
+    """
     if args.method == "clean":
         model.eval()
         return x.detach()
@@ -214,6 +220,11 @@ def restore_rng(state, device):
 
 
 def run(args, seed):
+    """Train one seed or restore its last saved epoch, including random streams.
+
+    Rank epochs by held-out robust accuracy. With zero minimum improvement,
+    strict comparison retains the earliest maximum when scores tie.
+    """
     device = validate_device(args.device)
     directory = args.output / (
         f"{args.dataset}_{args.arch}_{args.method}_{args.rho_schedule}_seed{seed}"

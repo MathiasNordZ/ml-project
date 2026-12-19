@@ -23,14 +23,28 @@ def deterministic_gradients(device):
 
 
 def compare_gradients(cached, exact):
-    """Per-image comparisons; cosine is undefined when either gradient is zero."""
-    a, b = cached.detach().flatten(1), exact.detach().flatten(1)
-    an, bn = a.norm(dim=1), b.norm(dim=1)
-    cosine = (a * b).sum(1) / (an * bn).clamp_min(1e-30)
-    cosine[(an == 0) | (bn == 0)] = float('nan')
-    return dict(cosine=cosine, sign_agreement=(a.sign() == b.sign()).float().mean(1),
-                cached_l2=an, exact_l2=bn,
-                relative_l2_error=(a-b).norm(dim=1) / bn.clamp_min(1e-30))
+    """Compare cached and exact input gradients at the same perturbed images.
+
+    Flatten each image separately. The normalised dot product measures direction
+    and is undefined for zero vectors. Relative L2 error uses the exact norm
+    as its reference and also captures differences in magnitude.
+    """
+    cached_flat = cached.detach().flatten(1)
+    exact_flat = exact.detach().flatten(1)
+    cached_norm = cached_flat.norm(dim=1)
+    exact_norm = exact_flat.norm(dim=1)
+    dot_product = (cached_flat * exact_flat).sum(1)
+    cosine = dot_product / (cached_norm * exact_norm).clamp_min(1e-30)
+    # A zero gradient has no direction. A cosine of zero would imply that
+    # the gradients are perpendicular and bias the average toward zero.
+    cosine[(cached_norm == 0) | (exact_norm == 0)] = float("nan")
+    return dict(
+        cosine=cosine,
+        sign_agreement=(cached_flat.sign() == exact_flat.sign()).float().mean(1),
+        cached_l2=cached_norm,
+        exact_l2=exact_norm,
+        relative_l2_error=(cached_flat - exact_flat).norm(dim=1) / exact_norm.clamp_min(1e-30),
+    )
 
 
 @contextmanager

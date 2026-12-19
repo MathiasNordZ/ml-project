@@ -1,3 +1,4 @@
+"""Plot one saved sweep and budget under the current working directory."""
 
 from pathlib import Path
 import argparse

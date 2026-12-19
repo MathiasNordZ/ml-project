@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from portfolio.c_level.report import CONFIDENCE_METRICS, confidence_points
+from portfolio.attack_analysis.report import CONFIDENCE_METRICS, confidence_points
 
 
 class UncertaintyPlotTests(unittest.TestCase):

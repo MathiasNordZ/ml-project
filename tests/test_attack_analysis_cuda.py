@@ -1,6 +1,6 @@
 """Optional real-checkpoint GPU regression for partial batches (no result writes).
 
-Run explicitly: .venv/bin/python -m unittest discover -s tests -p test_c_level_cuda.py
+Run explicitly: .venv/bin/python -m unittest discover -s tests -p test_attack_analysis_cuda.py
 Requires local CIFAR-10/SVHN test data and the existing 20 ResNet-18 checkpoints.
 """
 import copy
@@ -13,7 +13,7 @@ from torch.utils.data import DataLoader, Subset
 from portfolio.attacks import spiking_pgd
 from portfolio.common import load_checkpoint_model, make_dataset
 from portfolio.evaluate_attacks import seed_attack
-from portfolio.c_level.gradients import deterministic_gradients, observe_gradients
+from portfolio.attack_analysis.gradients import deterministic_gradients, observe_gradients
 from portfolio.advanced.common import forward_counter
 from spiking import SpikingModel
 

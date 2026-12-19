@@ -17,6 +17,10 @@ KEYS = ['dataset', 'arch', 'method', 'seed', 'attack', 'target_budget', 'rho']
 
 
 def detection_auc(clean, adversarial):
+    """Score adversarial inputs as positive using 1 − maximum softmax probability.
+
+    Return NaN if either population is empty, as no ranking is then possible.
+    """
     if not len(clean) or not len(adversarial):
         return np.nan
     return roc_auc_score(np.r_[np.zeros(len(clean)), np.ones(len(adversarial))],
@@ -24,6 +28,11 @@ def detection_auc(clean, adversarial):
 
 
 def confidence_metrics(clean_logits, adv_logits, labels):
+    """Return summary metrics and aligned clean/attacked confidences and success mask.
+
+    A success changes a correct prediction to an incorrect one. Use the same
+    image indices on both sides of the successful-pair AUROC comparison.
+    """
     clean = clean_logits.softmax(1).max(1).values.numpy()
     adv = adv_logits.softmax(1).max(1).values.numpy()
     correct = clean_logits.argmax(1).eq(labels).numpy()
@@ -45,6 +54,11 @@ def confidence_metrics(clean_logits, adv_logits, labels):
 
 
 def aggregate_seeds(frame, keys, metrics):
+    """Group per-seed rows by keys and return means, sample SDs and 95% t intervals.
+
+    Each metric uses its own non-missing seeds with equal weight. With fewer
+    than two observations the standard error and interval are undefined.
+    """
     rows = []
     for key, group in frame.groupby(keys, dropna=False):
         if group.seed.duplicated().any():

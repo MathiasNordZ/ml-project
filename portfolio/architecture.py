@@ -10,7 +10,7 @@ import pandas as pd
 import torch
 
 from portfolio.common import SMALLCNN_ARCH, get_device, load_checkpoint_model
-from portfolio.report_data import ATTACKS, BUDGETS, DATASETS, EARLY, FULL, SPIKING, TEST_EXAMPLES, TRAINING
+from portfolio.report_data import BUDGETS, DATASETS, EARLY, FULL, SPIKING, TEST_EXAMPLES, TRAINING
 from portfolio.sensitivity import (
     BASE_EPSILON, BASE_STEP, DEFAULT_RHO_CANDIDATES, STEPS, atomic_write, run_configuration,
 )

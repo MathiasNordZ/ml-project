@@ -17,6 +17,7 @@ from portfolio.common import (
 
 
 def save_checkpoint(path, checkpoint):
+    """Publish the checkpoint only after torch.save finishes writing it."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, delete=False) as handle:
         temporary = Path(handle.name)
@@ -28,6 +29,11 @@ def save_checkpoint(path, checkpoint):
 
 
 def load_training_state(path, config, *, completed=False):
+    """Allow completed weights to travel across devices.
+
+    Resuming mid-training also restores the optimiser and random streams,
+    so the runtime settings must still match the original run.
+    """
     checkpoint = torch.load(path, map_location="cpu")
     stored = checkpoint.get("training_config", {})
     keys = config.keys() - {"device", "hardware", "torch"} if completed else config.keys()
@@ -79,7 +85,8 @@ def main():
     output = Path(args.output) if args.output else checkpoint_dir / (
         f"{args.dataset}_{args.arch}_{args.method}_seed{args.seed}.pt"
     )
-    progress = output.with_suffix(output.suffix + ".resume")
+    # The .resume file holds the last complete epoch until the final weights are saved.
+    resume_path = output.with_suffix(output.suffix + ".resume")
     config = {
         key: value for key, value in vars(args).items()
         if key not in {"output", "resume", "benchmark", "device", "data_dir", "reuse_from"}
@@ -112,16 +119,16 @@ def main():
                                  num_workers=args.workers, pin_memory=device.type == "cuda")
 
     base_model = make_model(args.arch, classes)
-    wrapped = args.method == "spiking"
-    model = SpikingModel(base_model, rho=args.rho, fold_bn=False) if wrapped else base_model
+    use_spiking = args.method == "spiking"
+    model = SpikingModel(base_model, rho=args.rho, fold_bn=False) if use_spiking else base_model
     model.to(device)
     optimizer = torch.optim.SGD(model.parameters(), lr=args.lr, momentum=0.9,
                                 weight_decay=5e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
     start_epoch = 0
     train_seconds = 0.0
-    if args.resume and progress.exists():
-        checkpoint = load_training_state(progress, config)
+    if args.resume and resume_path.exists():
+        checkpoint = load_training_state(resume_path, config)
         model.load_state_dict(checkpoint["state_dict"])
         optimizer.load_state_dict(checkpoint["optimizer"])
         scheduler.load_state_dict(checkpoint["scheduler"])
@@ -141,21 +148,23 @@ def main():
                 break
             x, y = x.to(device), y.to(device)
             if args.method in {"fgsm_rs", "pgd", "spiking"}:
-                # Generate adversarial examples without accumulating parameter gradients.
+                # Freeze BatchNorm during the attack. Only the training pass
+                # below should update its running statistics for this batch.
                 model.eval()
                 if args.method == "spiking":
-                    x_adv, _ = spiking_pgd(model, x, y, args.epsilon, args.step_size,
-                                           args.attack_steps, args.rho)
+                    training_images, _ = spiking_pgd(
+                        model, x, y, args.epsilon, args.step_size, args.attack_steps, args.rho
+                    )
                 else:
                     steps = 1 if args.method == "fgsm_rs" else args.attack_steps
                     step = args.epsilon if args.method == "fgsm_rs" else args.step_size
-                    x_adv = pgd(model, x, y, args.epsilon, step, steps, random_start=True)
+                    training_images = pgd(model, x, y, args.epsilon, step, steps, random_start=True)
                 model.train()
             else:
-                x_adv = x
+                training_images = x
 
             optimizer.zero_grad(set_to_none=True)
-            logits = model(x_adv)
+            logits = model(training_images)
             loss = F.cross_entropy(logits, y)
             loss.backward()
             optimizer.step()
@@ -180,7 +189,7 @@ def main():
               f"train_acc={correct / max(seen, 1):.4f} test_acc={test_accuracy:.4f} "
               f"epoch_seconds={elapsed:.1f}")
         if args.resume:
-            save_checkpoint(progress, {
+            save_checkpoint(resume_path, {
                 "training_config": config,
                 "completed_epochs": epoch + 1,
                 "train_seconds": train_seconds,
@@ -199,7 +208,7 @@ def main():
         "seed": args.seed,
         "epochs": args.epochs,
         "rho": args.rho,
-        "wrapped_spiking": wrapped,
+        "wrapped_spiking": use_spiking,
         "train_seconds": train_seconds,
         "train_gpu_hours": train_seconds / 3600 if device.type == "cuda" else 0.0,
         "trainable_parameters": sum(p.numel() for p in model.parameters() if p.requires_grad),
@@ -207,7 +216,7 @@ def main():
         "state_dict": model.state_dict(),
     })
     if args.resume:
-        progress.unlink(missing_ok=True)
+        resume_path.unlink(missing_ok=True)
     print(f"Saved checkpoint: {output}")
 
 

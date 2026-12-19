@@ -26,6 +26,23 @@ SUMMARIES = {
 }
 
 
+def git_metadata():
+    """Return HEAD and short status, avoiding an enclosing checkout after extraction."""
+    unavailable = "unavailable\n"
+    if not (ROOT / ".git").exists():
+        return unavailable, unavailable
+
+    def read(*args):
+        try:
+            return subprocess.check_output(
+                ["git", *args], cwd=ROOT, text=True, stderr=subprocess.DEVNULL
+            )
+        except (OSError, subprocess.CalledProcessError):
+            return unavailable
+
+    return read("rev-parse", "HEAD"), read("status", "--short")
+
+
 def check_environment():
     import torch
     runtime = {"python": platform.python_version(), "torch-runtime": str(torch.__version__),
@@ -80,9 +97,9 @@ def render_commands(output):
                       ROOT / "results/architecture_smallcnn_corrected_v2",
                       "--output-dir", figures / "architecture_v2")),
         (ROOT, module("portfolio.advanced.plot_diagnosis", "--output-dir", figures / "diagnostics_v2")),
-        (ROOT, module("portfolio.c_level.report", "--plot-only", "--input",
+        (ROOT, module("portfolio.attack_analysis.report", "--plot-only", "--input",
                       ROOT / "results/c_level/confidence_report", "--output", figures / "uncertainty_achieved_v2")),
-        (ROOT, module("portfolio.c_level.plot_gradients", "--input",
+        (ROOT, module("portfolio.attack_analysis.plot_gradients", "--input",
                       ROOT / "results/c_level/gradient_report_v3", "--output", figures / "gradient_diagnosis_v3")),
     ]
     config = json.loads((ROOT / "figures/training_v2/svhn_pilots/config.json").read_text())
@@ -117,6 +134,7 @@ def check_rendered_figures(output):
 
 def record_sources(output):
     paths = set(ROOT.glob("*.py"))
+    paths.add(ROOT / "README.md")
     for directory in ("portfolio", "models", "spiking", "scripts", "tests", "docs/reproducibility"):
         paths.update(p for p in (ROOT / directory).rglob("*")
                      if p.is_file() and p.suffix in {".py", ".sh", ".md", ".tsv"})
@@ -128,12 +146,18 @@ def record_sources(output):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    if sys.argv[1:2] in (["b"], ["b-report"]):
-        from run_b_level import main as b_main
-        return b_main(sys.argv[2:], report=sys.argv[1] == "b-report")
-    if sys.argv[1:2] == ["full"] and "--include-b" in sys.argv[2:]:
-        from run_b_level import combined
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Use full --include-training for both studies, adversarial-training for "
+               "training alone, or training-report to rebuild a completed training run.",
+    )
+    # OpenAI Codex added descriptive command names and retained the original aliases.
+    mode = sys.argv[1] if len(sys.argv) > 1 else None
+    if mode in ("adversarial-training", "training-report", "b", "b-report"):
+        from run_adversarial_training import main as training_main
+        return training_main(sys.argv[2:], report=mode in ("training-report", "b-report"))
+    if mode == "full" and ("--include-training" in sys.argv or "--include-b" in sys.argv):
+        from run_adversarial_training import combined
         return combined(sys.argv[2:])
     # Keep the historical modes and their checks independent of the new pipeline.
     if len(sys.argv) > 1 and sys.argv[1] == "full":
@@ -153,13 +177,12 @@ def main():
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
     output = new_output(args.output or ROOT / "reproductions" / f"report_{stamp}")
     record_sources(output)
-    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    status = subprocess.check_output(["git", "status", "--short"], cwd=ROOT, text=True)
+    head, status = git_metadata()
     (output / "run.md").write_text(
-        f"# Saved-results reproduction\n\nStarted UTC: {stamp}\n\nSource commit: `{head}`\n\n"
+        f"# Saved-results reproduction\n\nStarted UTC: {stamp}\n\nSource commit: `{head.strip()}`\n\n"
         f"Working tree at start:\n\n```text\n{status}```\n\n"
         "Source hashes and exact render commands are saved beside this file.\n"
-        "No training or attack generation is performed. Historical limitations remain in the reproducibility guide.\n")
+        "No training or attack generation is performed. See the root README for historical limitations.\n")
     jobs = render_commands(output)
     with (output / "commands.tsv").open("w") as handle:
         writer = csv.writer(handle, delimiter="\t", lineterminator="\n")

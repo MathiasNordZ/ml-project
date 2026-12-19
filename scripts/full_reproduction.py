@@ -110,13 +110,13 @@ def build_plan(output, config, smoke=False):
         "--max-batches", 1 if smoke else 0, "--rho-candidates", SMALL_RHO))
 
     for analysis, dataset, method, seed in product(("confidence", "gradients"), DATASETS, METHODS, seeds):
-        command = module("portfolio.c_level.run", analysis, *common,
+        command = module("portfolio.attack_analysis.run", analysis, *common,
             "--datasets", dataset, "--regimes", method, "--seeds", seed,
             "--checkpoint-dir", checkpoints, "--calibration-dir", raw / "sensitivity/epsilon/batches",
             "--samples", 64 if smoke else (0 if analysis == "confidence" else 1000),
             "--subset-seed", 2208, "--batch-size", 64, "--warmup", 1,
             "--budgets", .25, .5, .75, "--rhos", 0, .001, .005, .01, .02, .03,
-            "--svhn-pgd-suffix", "_lr003", "--output", raw / "c_level")
+            "--svhn-pgd-suffix", "_lr003", "--output", raw / "attack_analysis")
         # Keep 20 steps in the pilot so the gradient estimate uses real full-step costs.
         add(f"{analysis}/{dataset}_{method}_{seed}", "evaluation", command,
             dataset=dataset, method=method, seed=seed, analysis=analysis)
@@ -168,11 +168,11 @@ def build_plan(output, config, smoke=False):
     add("architecture_report", "report", helper("architecture", "--input", raw / "architecture",
         "--output", "{output}"), results / "architecture")
     for analysis in ("confidence", "gradients"):
-        add(f"{analysis}_report", "report", module("portfolio.c_level.report", "--input",
-            raw / "c_level" / analysis, "--output", "{output}"), results / analysis)
-    add("gradient_figures", "report", module("portfolio.c_level.plot_gradients", "--input",
+        add(f"{analysis}_report", "report", module("portfolio.attack_analysis.report", "--input",
+            raw / "attack_analysis" / analysis, "--output", "{output}"), results / analysis)
+    add("gradient_figures", "report", module("portfolio.attack_analysis.plot_gradients", "--input",
         results / "gradients", "--output", "{output}"), directory / "figures/gradient_diagnosis")
-    add("confidence_figures", "report", module("portfolio.c_level.report", "--plot-only",
+    add("confidence_figures", "report", module("portfolio.attack_analysis.report", "--plot-only",
         "--input", results / "confidence", "--output", "{output}"), directory / "figures/uncertainty")
     add("pilot_reports", "report", helper("pilots", "--input", raw,
         "--output", "{output}", "--smoke" if smoke else "--full"), directory / "figures/pilots")
@@ -233,7 +233,7 @@ def job_artifacts(output, job, command, destination):
         pattern = f"{job['dataset']}_resnet18_{job['method']}_seed{job['seed']}_eps*"
         return list((directory / "sensitivity" / job["sweep"] / "batches").glob(pattern))
     if "analysis" in job:
-        folder = directory / "c_level" / job["analysis"] / f"{job['dataset']}_resnet18_{job['method']}_seed{job['seed']}"
+        folder = directory / "attack_analysis" / job["analysis"] / f"{job['dataset']}_resnet18_{job['method']}_seed{job['seed']}"
         return [p for p in folder.rglob("*") if p.is_file()]
     if job["id"].endswith("/architecture"):
         return [p for p in (directory / "architecture").rglob("*") if p.is_file()]
@@ -247,6 +247,11 @@ def job_artifacts(output, job, command, destination):
 
 
 def run_job(output, job, config):
+    """Run one planned command or verify the hashes of its completed outputs.
+
+    Keep attempts under output/state so a retry can distinguish an interrupted
+    process from a published report whose final state update was interrupted.
+    """
     state_path = output / "state" / (job["id"].replace("/", "__") + ".json")
     state = json.loads(state_path.read_text()) if state_path.exists() else {"attempts": []}
     if state.get("status") == "completed":
@@ -349,7 +354,11 @@ def write_timings(output, config):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="With run_project.py full --include-training, use --training-output, "
+               "--training-rho and --evaluation-rho for the adversarial training study.",
+    )
     parser.add_argument("--output", type=Path)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--smoke-only", action="store_true", help="run real-data smoke and write compute estimate, then stop")
@@ -365,7 +374,7 @@ def main(argv=None):
         parser.error("workers must be nonnegative; --resume requires --output")
     # Lazy import permits use from scripts/ and python -m scripts.run_project alike.
     sys.path.insert(0, str(ROOT))
-    from run_project import new_output, record_sources
+    from run_project import git_metadata, new_output, record_sources
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
     requested = args.output or ROOT / "reproductions" / f"full_{stamp}"
     if args.resume:
@@ -395,10 +404,9 @@ def main(argv=None):
             (output / "environment_freeze.txt").write_text("\n".join(
                 f"{name}=={version}" for name, version in sorted(observed["packages"].items())) + "\n")
             record_sources(output)
-            (output / "git_status.txt").write_text(subprocess.check_output(
-                ["git", "status", "--short"], cwd=ROOT, text=True))
-            (output / "git_head.txt").write_text(subprocess.check_output(
-                ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True))
+            head, status = git_metadata()
+            (output / "git_status.txt").write_text(status)
+            (output / "git_head.txt").write_text(head)
         smoke = build_plan(output, config, smoke=True)
         full = build_plan(output, config)
         write_json(output / "plan.json", dict(smoke=smoke, full=full))

@@ -76,6 +76,12 @@ def calibrate(args, probe, device):
 
 
 def evaluate(model, data, args, device, rho, unit, limit):
+    """Return accuracies, elapsed time and attack MACs for up to limit batches.
+
+    Zero requests the full split. Both attacks share a random start per batch.
+    Robust accuracy counts examples correct both before and after attack,
+    divided by all evaluated examples. Scoring forwards are outside attack MACs.
+    """
     count = min(len(data), limit * args.batch_size) if limit else len(data)
     loader = DataLoader(
         Subset(data, range(count)), batch_size=args.batch_size, shuffle=False, num_workers=args.workers

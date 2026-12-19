@@ -4,9 +4,24 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from run_project import ROOT, new_output
+from run_project import ROOT, git_metadata, new_output
+
+
+class GitMetadataTests(unittest.TestCase):
+    def test_extracted_archive_ignores_parent_checkout(self):
+        with tempfile.TemporaryDirectory() as directory, patch("run_project.ROOT", Path(directory)):
+            with patch("run_project.subprocess.check_output") as git:
+                self.assertEqual(git_metadata(), ("unavailable\n", "unavailable\n"))
+                git.assert_not_called()
+
+    def test_missing_executable_in_checkout(self):
+        with tempfile.TemporaryDirectory() as directory, patch("run_project.ROOT", Path(directory)):
+            (Path(directory) / ".git").mkdir()
+            with patch("run_project.subprocess.check_output", side_effect=FileNotFoundError):
+                self.assertEqual(git_metadata(), ("unavailable\n", "unavailable\n"))
 
 
 class ReportOutputTests(unittest.TestCase):

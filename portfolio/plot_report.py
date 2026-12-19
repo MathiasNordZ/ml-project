@@ -16,7 +16,7 @@ from portfolio import plot_style
 
 from portfolio.report_data import (
     ATTACKS, BUDGETS, DATASETS, EARLY, FULL, SPIKING, TEST_EXAMPLES, TRAINING,
-    cohort_name, load_main, load_summary, load_threshold_batches,
+    load_main, load_summary, load_threshold_batches,
 )
 
 

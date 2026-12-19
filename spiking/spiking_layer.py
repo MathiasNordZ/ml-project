@@ -95,7 +95,9 @@ class SpikingModule(nn.Module):
         """
         Determine whether to recompute or reuse based on relative change.
         
-        Returns True if relative change exceeds threshold rho:
+        Recompute on the first pass or when rho is zero. Otherwise compare
+        across the entire batch against the preceding input, even after reuse.
+        For near-zero current norms keep the cache. For other inputs use:
             ||a_t - a_{t-1}|| / ||a_t|| >= rho
         """
         if self.rho == 0 or self.pre_activation is None:
@@ -154,7 +156,7 @@ class SpikingModule(nn.Module):
                 
                 self.precision_list.append(0)  # Reused
             
-            # Store current activation and output for next iteration
+            # The comparison input advances even when the cached output is older.
             with torch.no_grad():
                 self.pre_activation = input.clone()
                 self.pre_output = out.clone()
@@ -180,7 +182,11 @@ class SpikingModule(nn.Module):
         return out
 
     def _estimate_macs(self, input: torch.Tensor) -> int:
-        """Estimate MACs for this layer's full forward at the current shape."""
+        """Estimate dense batch MACs as output elements times weights per output.
+
+        For grouped convolutions the weight shape already gives input channels
+        per group. Bias additions and backward operations are excluded.
+        """
         if self.layer_type == 'conv2d':
             batch, _, height, width = input.shape
             kernel_h, kernel_w = self.weight.shape[-2:]
